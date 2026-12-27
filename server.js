@@ -18,7 +18,7 @@ const net = require("net");
 const tls = require("tls");
 const zlib = require("zlib");
 const { DatabaseSync } = require("node:sqlite");
-
+const db = require("./config/db");
 /* ---------- Load .env ---------- */
 (function loadEnv() {
     const file = path.join(__dirname, ".env");
@@ -1428,3 +1428,4 @@ if (require.main === module) {
 }
 
 module.exports = { createServer };
+const db = require("./config/db");
