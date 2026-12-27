@@ -18,7 +18,7 @@ const net = require("net");
 const tls = require("tls");
 const zlib = require("zlib");
 const { DatabaseSync } = require("node:sqlite");
-const PUBLIC_DIR = path.join(__dirname, "public");
+
 /* ---------- Load .env ---------- */
 (function loadEnv() {
     const file = path.join(__dirname, ".env");
@@ -34,57 +34,12 @@ const PUBLIC_DIR = path.join(__dirname, "public");
         if (process.env[match[1]] === undefined) process.env[match[1]] = value;
     });
 })();
-(function loadEnv() {
-    // Existing .env loading code
-})();
 
-/* ---------- Neon PostgreSQL ---------- */
-
-const neonPool = require("./config/db");
-
-async function checkNeonDatabase() {
-    try {
-        const result = await neonPool.query("SELECT NOW()");
-
-        console.log("Neon Database Connected!");
-        console.log("Database Time:", result.rows[0]);
-
-        const tables = await neonPool.query(`
-            SELECT table_name
-            FROM information_schema.tables
-            WHERE table_schema = 'public'
-            ORDER BY table_name
-        `);
-
-        console.log("Existing Neon Tables:");
-
-        for (const table of tables.rows) {
-            const tableName = table.table_name.replace(/"/g, '""');
-
-            const countResult = await neonPool.query(
-                `SELECT COUNT(*)::int AS total FROM "${tableName}"`
-            );
-
-            console.log(
-                table.table_name,
-                "=>",
-                countResult.rows[0].total,
-                "records"
-            );
-        }
-
-    } catch (error) {
-        console.error("Neon Database Error:", error.message);
-    }
-}
-
-checkNeonDatabase();
-
+const PUBLIC_DIR = path.join(__dirname, "public");
 const TRIAL_DAYS = 14;
 const PERIOD_DAYS = 30;
 const SESSION_DAYS = 30;
 const MAX_DATA_BYTES = 5 * 1024 * 1024;
-
 
 // The server price is the one that is charged. The browser reads these from /api/config.
 const PLANS = {
