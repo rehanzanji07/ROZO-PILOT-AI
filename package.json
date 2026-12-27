@@ -1,15 +1,17 @@
 {
   "name": "roe-ai",
   "version": "2.0.0",
-  "description": "ROE AI business management app with accounts, database, reports and Razorpay subscriptions",
-  "main": "server.js",
+  "description": "ROE AI SaaS",
+  "main": "server-postgres.js",
   "scripts": {
-    "start": "node server.js",
-    "reset-admin": "node server.js --reset-admin"
+    "start": "node server-postgres.js",
+    "reset-admin": "node server-postgres.js --reset-admin"
   },
   "engines": {
     "node": ">=22.13"
   },
-  "license": "UNLICENSED",
-  "private": true
+  "private": true,
+  "dependencies": {
+    "pg": "^8.23.1"
+  }
 }
