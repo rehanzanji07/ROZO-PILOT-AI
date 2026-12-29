@@ -3529,7 +3529,7 @@ function renderSettings() {
 
     $("settingsName").value = currentUser.name;
     $("settingsBusiness").value = currentUser.business;
-
+    $("settingsEmail").value = currentUser.email || "";
     const biz = data.settings || {};
     $("bizGstin").value = biz.gstin || "";
     $("bizPhone").value = biz.phone || "";
