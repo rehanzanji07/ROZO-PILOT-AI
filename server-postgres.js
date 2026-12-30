@@ -1,6 +1,6 @@
 "use strict";
 
-/* ROE AI - PostgreSQL / Neon version
+/* ROZO PILOT - PostgreSQL / Neon version
    Keeps authentication, subscriptions, business data, Razorpay, admin and AI APIs.
    Requires Node.js 22.13+ and npm package pg.
 */
@@ -30,7 +30,7 @@ const PUBLIC_DIR = path.join(__dirname, "public");
 
 function legalSettings() {
     return {
-        name: process.env.BUSINESS_NAME || "ROE AI",
+        name: process.env.BUSINESS_NAME || "ROZO PILOT",
         email: process.env.SUPPORT_EMAIL || "[set SUPPORT_EMAIL in Render Environment]",
         phone: process.env.SUPPORT_PHONE || "[set SUPPORT_PHONE in Render Environment]",
         address: process.env.BUSINESS_ADDRESS || "[set BUSINESS_ADDRESS in Render Environment]",
@@ -255,6 +255,33 @@ async function initDb() {
     `);
     await query("ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT TRUE");
     await query("ALTER TABLE users ADD COLUMN IF NOT EXISTS terms_accepted_at TIMESTAMPTZ");
+
+    await query(`
+        CREATE TABLE IF NOT EXISTS login_otps (
+            challenge_id TEXT PRIMARY KEY,
+            user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            code_hash TEXT NOT NULL,
+            expires_at BIGINT NOT NULL,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            created_at BIGINT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS login_otps_user_id_idx ON login_otps(user_id);
+        CREATE TABLE IF NOT EXISTS app_migrations (
+            migration_key TEXT PRIMARY KEY,
+            applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+    `);
+
+    // One-time security migration: invalidate old sessions so existing cookies
+    // cannot skip the new mandatory email OTP login step.
+    const migration = await query(
+        "INSERT INTO app_migrations(migration_key) VALUES($1) ON CONFLICT DO NOTHING RETURNING migration_key",
+        ["mandatory_login_email_otp_v1"]
+    );
+    if (migration.rowCount) {
+        await query("DELETE FROM sessions");
+        console.log("Security migration: old sessions invalidated for mandatory login OTP.");
+    }
 }
 
 function emptyData() {
@@ -563,7 +590,7 @@ async function ensureAdmin() {
     } else {
         await query(
             `INSERT INTO users(email,name,business,password_hash,role,must_change_password,plan,created_at)
-             VALUES($1,'Administrator','ROE AI',$2,'admin',$3,'pro',$4)`,
+             VALUES($1,'Administrator','ROZO PILOT',$2,'admin',$3,'pro',$4)`,
             [email, hash, !fromEnv, todayStr()]);
     }
     console.log("\n==============================================");
@@ -714,14 +741,14 @@ async function runReminders() {
             : (PLANS[user.plan] ? PLANS[user.plan].name : user.plan) + " plan";
 
         const mailText =
-            "Hello " + user.name + ",\n\nYour ROE AI " + kind + " ends " + when +
+            "Hello " + user.name + ",\n\nYour ROZO PILOT " + kind + " ends " + when +
             " (" + expiry + ").\n" +
-            "To keep using ROE AI without a break, log in and choose a plan under Subscription:\n" +
+            "To keep using ROZO PILOT without a break, log in and choose a plan under Subscription:\n" +
             appUrl() +
-            "\n\nYour data stays safe even if the plan ends.\n\nROE AI";
+            "\n\nYour data stays safe even if the plan ends.\n\nROZO PILOT";
 
         try {
-            await sendMail(user.email, "Your ROE AI " + kind + " ends " + when, mailText);
+            await sendMail(user.email, "Your ROZO PILOT " + kind + " ends " + when, mailText);
             await query("UPDATE users SET reminder_for=$1 WHERE id=$2", [expiry, user.id]);
             sent++;
         } catch (err) {
@@ -849,7 +876,7 @@ async function sendVerificationEmail(user) {
     });
     const link = appUrl() + "/#verify=" + token;
     if (emailReady()) {
-        sendMail(user.email, "Verify your email for ROE AI", "Hello " + user.name + ",\n\nPlease confirm your email address by opening this link (valid for 24 hours):\n" + link + "\n\nROE AI")
+        sendMail(user.email, "Verify your email for ROZO PILOT", "Hello " + user.name + ",\n\nPlease confirm your email address by opening this link (valid for 24 hours):\n" + link + "\n\nROZO PILOT")
             .catch((err) => console.error("Verification email failed for " + user.email + ": " + err.message));
     } else console.log("Email is not set up. Verification link for " + user.email + ":\n  " + link);
 }
@@ -1028,8 +1055,85 @@ async function handleApi(req, res, pathname) {
             throw httpError(403, "This account is suspended. Please contact support.");
         }
 
+        if (!emailReady()) {
+            throw httpError(503, "Email OTP is not configured on the server. Please contact support.");
+        }
+
+        const code = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
+        const challengeId = crypto.randomBytes(32).toString("base64url");
+        const expiresAt = Date.now() + 10 * 60 * 1000;
+
+        await query("DELETE FROM login_otps WHERE user_id=$1", [user.id]);
+        await query(
+            "INSERT INTO login_otps(challenge_id,user_id,code_hash,expires_at,attempts,created_at) VALUES($1,$2,$3,$4,0,$5)",
+            [challengeId, user.id, sha256(challengeId + ":" + code), expiresAt, Date.now()]
+        );
+
+        try {
+            const sent = await sendMail(
+                user.email,
+                "Your ROZO PILOT login verification code",
+                "Hello " + user.name + ",\\n\\nYour ROZO PILOT login OTP is: " + code +
+                "\\n\\nThis code expires in 10 minutes. Do not share it with anyone.\\n\\nROZO PILOT"
+            );
+            if (!sent) throw new Error("SMTP is not configured");
+        } catch (err) {
+            await query("DELETE FROM login_otps WHERE challenge_id=$1", [challengeId]);
+            console.error("Login OTP email failed:", err.message);
+            throw httpError(503, "Could not send the login OTP email. Check SMTP settings and try again.");
+        }
+
+        return sendJSON(res, 200, {
+            otpRequired: true,
+            challengeId,
+            email: user.email.replace(/^(.{2}).*(@.*)$/, "$1***$2"),
+            expiresIn: 600
+        });
+    }
+
+    if (pathname === "/api/auth/verify-login-otp" && method === "POST") {
+        if (rateLimited("login-otp-verify:" + clientIp(req), 20, 3600000)) {
+            throw httpError(429, "Too many OTP attempts. Please try again later.");
+        }
+        const body = await readJSON(req);
+        const challengeId = String(body.challengeId || "");
+        const code = String(body.code || "").trim();
+        if (!/^[A-Za-z0-9_-]{40,60}$/.test(challengeId) || !/^\d{6}$/.test(code)) {
+            throw httpError(400, "Enter the valid 6-digit OTP.");
+        }
+
+        const otp = (await query("SELECT * FROM login_otps WHERE challenge_id=$1", [challengeId])).rows[0];
+        if (!otp || Number(otp.expires_at) < Date.now()) {
+            if (otp) await query("DELETE FROM login_otps WHERE challenge_id=$1", [challengeId]);
+            throw httpError(400, "OTP expired. Please log in again to request a new code.");
+        }
+        if (otp.attempts >= 5) {
+            await query("DELETE FROM login_otps WHERE challenge_id=$1", [challengeId]);
+            throw httpError(429, "Too many incorrect OTP attempts. Please log in again.");
+        }
+
+        const expected = sha256(challengeId + ":" + code);
+        if (!safeEqual(expected, otp.code_hash)) {
+            await query("UPDATE login_otps SET attempts=attempts+1 WHERE challenge_id=$1", [challengeId]);
+            throw httpError(400, "Incorrect OTP. Please check your email and try again.");
+        }
+
+        const user = (await query("SELECT * FROM users WHERE id=$1", [otp.user_id])).rows[0];
+        if (!user || user.suspended) {
+            await query("DELETE FROM login_otps WHERE challenge_id=$1", [challengeId]);
+            throw httpError(403, "This account is unavailable. Please contact support.");
+        }
+
+        await query("DELETE FROM login_otps WHERE challenge_id=$1", [challengeId]);
+        await query("UPDATE users SET email_verified=TRUE WHERE id=$1", [user.id]);
         const token = await createSession(user.id);
-                return sendJSON(res, 200, await meResponse(user), { "Set-Cookie": sessionCookie(req, token, SESSION_DAYS * 86400) });
+        const refreshedUser = (await query("SELECT * FROM users WHERE id=$1", [user.id])).rows[0];
+        return sendJSON(
+            res,
+            200,
+            await meResponse(refreshedUser),
+            { "Set-Cookie": sessionCookie(req, token, SESSION_DAYS * 86400) }
+        );
     }
 
     if (pathname === "/api/auth/verify" && method === "POST") {
@@ -1068,8 +1172,8 @@ async function handleApi(req, res, pathname) {
             });
             const link = appUrl() + "/#reset=" + token;
             const mailText = "Hello " + user.name + ",\n\nUse this link to choose a new password (valid for 1 hour):\n" + link +
-                "\n\nIf you did not ask for this, you can ignore this email.\n\nROE AI";
-            if (emailReady()) sendMail(user.email, "Reset your ROE AI password", mailText)
+                "\n\nIf you did not ask for this, you can ignore this email.\n\nROZO PILOT";
+            if (emailReady()) sendMail(user.email, "Reset your ROZO PILOT password", mailText)
                 .catch((err) => console.error("Reset email failed:", err.message));
             else console.log("Email is not set up. Password reset link for " + user.email + ":\n  " + link);
         }
@@ -1183,7 +1287,7 @@ async function handleApi(req, res, pathname) {
                 method: "POST",
                 headers: { "x-api-key": ai.key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
                 body: JSON.stringify({ model: ai.model, max_tokens: 700,
-                    system: "You are ROE AI, a friendly business assistant for a small business in India. Answer using ONLY the business data given. Use rupees. Be concise, do not invent numbers, and reply in the owner's language (English, Hindi or Hinglish).",
+                    system: "You are ROZO PILOT, a friendly business assistant for a small business in India. Answer using ONLY the business data given. Use rupees. Be concise, do not invent numbers, and reply in the owner's language (English, Hindi or Hinglish).",
                     messages: [{ role: "user", content: "Business data:\n" + context + (history.length ? "\nEarlier chat:\n" + history.join("\n") : "") + "\nQuestion: " + message }] }),
                 signal: AbortSignal.timeout(30000)
             });
@@ -1364,7 +1468,7 @@ if (require.main === module) {
         await ensureAdmin();
         startCleanup();
         createServer().listen(port, () => {
-            console.log("ROE AI running on port " + port);
+            console.log("ROZO PILOT running on port " + port);
             console.log("PostgreSQL: connected to Neon");
             console.log("Email: " + (emailReady() ? "ready (" + smtpSettings().host + ")" : "not set up"));
             console.log("AI assistant: " + (aiReady() ? "ready (" + aiSettings().model + ")" : "not set up"));

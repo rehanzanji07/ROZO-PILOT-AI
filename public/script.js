@@ -1,7 +1,7 @@
 "use strict";
 
 /* =====================================================
-   ROE AI - script.js
+   ROZO PILOT - script.js
    Frontend demo: data is saved in the browser (localStorage).
    Later, replace the storage functions with a real backend.
    ===================================================== */
@@ -28,7 +28,7 @@ const SECTIONS = {
     subscription: { title: "Subscription", sub: "Your plan, usage and payment history." },
     settings: { title: "Settings", sub: "Profile and workspace settings." },
 
-    about: { title: "About ROE AI", sub: "Learn about our platform." },
+    about: { title: "About ROZO PILOT", sub: "Learn about our platform." },
     terms: { title: "Terms & Conditions", sub: "Read our service terms." },
     privacy: { title: "Privacy Policy", sub: "How we protect your information." },
     refund: { title: "Refund Policy", sub: "Refunds and cancellations." },
@@ -246,7 +246,7 @@ async function syncFromServer() {
 /* =====================================================
    AUTHENTICATION
    ===================================================== */
-const VIEWS = ["landingPage", "loginPage", "signupPage", "forgotPage", "resetPage", "dashboardPage", "adminPage"];
+const VIEWS = ["landingPage", "loginPage", "loginOtpPage", "signupPage", "forgotPage", "resetPage", "dashboardPage", "adminPage"];
 
 function showView(id) {
     VIEWS.forEach((v) => toggle(v, v === id));
@@ -291,6 +291,8 @@ async function handleSignup(event) {
     }
 }
 
+let loginOtpChallengeId = "";
+
 async function handleLogin(event) {
     event.preventDefault();
     const button = event.target.querySelector("button[type=submit]");
@@ -302,14 +304,50 @@ async function handleLogin(event) {
     button.disabled = true;
     try {
         const res = await api("POST", "/api/auth/login", { email, password });
-        $("loginForm").reset();
-        setMessage("loginMessage", "");
-        await startSession(res.user);
+        if (!res.otpRequired || !res.challengeId) {
+            throw new ApiError("The server did not require email OTP. Please update the backend before logging in.", 500);
+        }
+        loginOtpChallengeId = res.challengeId;
+        $("loginOtpForm").reset();
+        setText("loginOtpEmail", res.email || email);
+        setMessage("loginOtpMessage", "A 6-digit verification code has been sent to your email.", true);
+        showView("loginOtpPage");
+        $("loginOtpCode").focus();
     } catch (err) {
         setMessage("loginMessage", err.message);
     } finally {
         button.disabled = false;
     }
+}
+
+async function handleLoginOtp(event) {
+    event.preventDefault();
+    const button = event.target.querySelector("button[type=submit]");
+    const code = $("loginOtpCode").value.trim();
+    if (!/^\d{6}$/.test(code)) return setMessage("loginOtpMessage", "Enter the 6-digit OTP.");
+
+    button.disabled = true;
+    try {
+        const res = await api("POST", "/api/auth/verify-login-otp", {
+            challengeId: loginOtpChallengeId,
+            code
+        });
+        loginOtpChallengeId = "";
+        $("loginOtpForm").reset();
+        setMessage("loginOtpMessage", "");
+        await startSession(res.user);
+    } catch (err) {
+        setMessage("loginOtpMessage", err.message);
+    } finally {
+        button.disabled = false;
+    }
+}
+
+function backToLoginFromOtp() {
+    loginOtpChallengeId = "";
+    $("loginOtpForm").reset();
+    setMessage("loginOtpMessage", "");
+    showLogin();
 }
 
 let resetToken = "";
@@ -402,7 +440,7 @@ async function startSession(user) {
     $("chatBox").innerHTML = "";
     chatHistory = [];
     addChatMessage(
-        "Hi " + currentUser.name.split(" ")[0] + "! I'm your ROE AI assistant. Ask me about sales, customers, employees or profit.",
+        "Hi " + currentUser.name.split(" ")[0] + "! I'm your ROZO PILOT assistant. Ask me about sales, customers, employees or profit.",
         "bot"
     );
     openSection(currentUser.mustChangePassword ? "settings" : "dashboard");
@@ -641,7 +679,7 @@ function showServerWarning() {
     const openedAsFile = location.protocol === "file:";
     setText("serverWarningText", openedAsFile
         ? "You opened the page as a file. In the terminal run: node server.js  then open http://localhost:3000 in your browser."
-        : "Cannot reach the ROE AI server. Make sure the terminal running \"node server.js\" is still open. This page reconnects by itself.");
+        : "Cannot reach the ROZO PILOT server. Make sure the terminal running \"node server.js\" is still open. This page reconnects by itself.");
     toggle("serverWarning", true);
 
     clearTimeout(serverRetryTimer);
@@ -699,7 +737,7 @@ async function confirmPayment() {
             key: order.keyId,
             amount: order.amount,
             currency: order.currency,
-            name: "ROE AI",
+            name: "ROZO PILOT",
             description: plan.name + " plan, 1 month",
             order_id: order.orderId,
             prefill: { name: currentUser.name, email: currentUser.email },
@@ -801,7 +839,7 @@ function renderBanner() {
         label = "Resend email";
         action = "resend";
     } else if (status.key === "expired") {
-        text = "Your subscription has expired. Choose a plan to keep using ROE AI. Your data is safe.";
+        text = "Your subscription has expired. Choose a plan to keep using ROZO PILOT. Your data is safe.";
         danger = true;
     } else if (status.daysLeft <= 7) {
         const days = status.daysLeft === 1 ? "1 day" : status.daysLeft + " days";
@@ -3006,7 +3044,7 @@ class PdfDoc {
 
     header(business, title, subtitle) {
         this.rect(0, 0, this.W, 74, "#17203a");
-        this.text("ROE AI", this.M, 38, { size: 20, bold: true, color: "#ffffff" });
+        this.text("ROZO PILOT", this.M, 38, { size: 20, bold: true, color: "#ffffff" });
         this.text(business, this.W - this.M, 36, { size: 11, bold: true, color: "#ffffff", align: "right" });
         this.text("Generated " + formatDate(todayStr()), this.W - this.M, 52, { size: 9, color: "#b9c4de", align: "right" });
         this.text(title, this.M, 108, { size: 20, bold: true });
@@ -3159,7 +3197,7 @@ class PdfDoc {
         });
 
         const infoId = objects.length;
-        objects[infoId] = `<< /Title (${PdfDoc.escape(this.title)}) /Producer (ROE AI) >>`;
+        objects[infoId] = `<< /Title (${PdfDoc.escape(this.title)}) /Producer (ROZO PILOT) >>`;
 
         let out = "%PDF-1.4\n";
         const offsets = [];
@@ -3188,7 +3226,7 @@ class PdfDoc {
 }
 
 function newReport(title, subtitle) {
-    const doc = new PdfDoc(currentUser.business + " - " + title, currentUser.business + "  |  ROE AI");
+    const doc = new PdfDoc(currentUser.business + " - " + title, currentUser.business + "  |  ROZO PILOT");
     doc.header(currentUser.business, title, subtitle);
     return doc;
 }
@@ -3344,7 +3382,7 @@ function buildPayrollPdf() {
 function buildInvoicePdf(invoice) {
     const seller = invoice.seller || { name: currentUser.business, gstin: "", address: "", phone: "", state: "", payment: "" };
     const sellerName = seller.name || currentUser.business;
-    const doc = new PdfDoc(invoice.id, sellerName + "  |  ROE AI");
+    const doc = new PdfDoc(invoice.id, sellerName + "  |  ROZO PILOT");
     doc.header(sellerName, "Tax invoice " + invoice.id, "Status: " + invoiceDisplayStatus(invoice));
 
     const colW = 250;
@@ -3746,6 +3784,8 @@ function bindEvents() {
 
     // Auth
     $("loginForm").addEventListener("submit", handleLogin);
+    $("loginOtpForm").addEventListener("submit", handleLoginOtp);
+    $("backToLoginFromOtp").addEventListener("click", (e) => { e.preventDefault(); backToLoginFromOtp(); });
     $("signupForm").addEventListener("submit", handleSignup);
     $("showSignupLink").addEventListener("click", (e) => { e.preventDefault(); showSignup(); });
     $("showLoginLink").addEventListener("click", (e) => { e.preventDefault(); showLogin(); });
