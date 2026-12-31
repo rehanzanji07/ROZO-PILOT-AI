@@ -1,6 +1,6 @@
-"use strict";
+﻿"use strict";
 
-/* ROZO PILOT - PostgreSQL / Neon version
+/* ROZO PILOT AI - PostgreSQL / Neon version
    Keeps authentication, subscriptions, business data, Razorpay, admin and AI APIs.
    Requires Node.js 22.13+ and npm package pg.
 */
@@ -30,7 +30,7 @@ const PUBLIC_DIR = path.join(__dirname, "public");
 
 function legalSettings() {
     return {
-        name: process.env.BUSINESS_NAME || "ROZO PILOT",
+        name: process.env.BUSINESS_NAME || "ROZO PILOT AI",
         email: process.env.SUPPORT_EMAIL || "[set SUPPORT_EMAIL in Render Environment]",
         phone: process.env.SUPPORT_PHONE || "[set SUPPORT_PHONE in Render Environment]",
         address: process.env.BUSINESS_ADDRESS || "[set BUSINESS_ADDRESS in Render Environment]",
@@ -590,7 +590,7 @@ async function ensureAdmin() {
     } else {
         await query(
             `INSERT INTO users(email,name,business,password_hash,role,must_change_password,plan,created_at)
-             VALUES($1,'Administrator','ROZO PILOT',$2,'admin',$3,'pro',$4)`,
+             VALUES($1,'Administrator','ROZO PILOT AI',$2,'admin',$3,'pro',$4)`,
             [email, hash, !fromEnv, todayStr()]);
     }
     console.log("\n==============================================");
@@ -669,7 +669,7 @@ async function sendMail(to, subject, text) {
         const greeting = await conn.read();
         if (greeting.code !== 220) throw new Error("SMTP greeting " + greeting.code);
 
-        const ehlo = await conn.send("EHLO roe-ai.local", [250]);
+        const ehlo = await conn.send("EHLO localhost", [250]);
         if (!cfg.secure && /STARTTLS/i.test(ehlo.text)) {
             await conn.send("STARTTLS", [220]);
             conn.detach();
@@ -679,7 +679,7 @@ async function sendMail(to, subject, text) {
             });
             socket.setTimeout(20000, () => socket.destroy(new Error("SMTP timeout")));
             conn = createSmtpConn(socket);
-            await conn.send("EHLO roe-ai.local", [250]);
+            await conn.send("EHLO localhost", [250]);
         }
 
         if (cfg.user) {
@@ -700,7 +700,7 @@ async function sendMail(to, subject, text) {
             "To: " + to,
             "Subject: =?UTF-8?B?" + Buffer.from(subject, "utf8").toString("base64") + "?=",
             "Date: " + new Date().toUTCString(),
-            "Message-ID: <" + crypto.randomBytes(12).toString("hex") + "@roe-ai>",
+            "Message-ID: <" + crypto.randomBytes(12).toString("hex") + "@roe-ai.local>",
             "MIME-Version: 1.0",
             "Content-Type: text/plain; charset=utf-8",
             "Content-Transfer-Encoding: base64",
@@ -741,14 +741,14 @@ async function runReminders() {
             : (PLANS[user.plan] ? PLANS[user.plan].name : user.plan) + " plan";
 
         const mailText =
-            "Hello " + user.name + ",\n\nYour ROZO PILOT " + kind + " ends " + when +
+            "Hello " + user.name + ",\n\nYour ROZO PILOT AI " + kind + " ends " + when +
             " (" + expiry + ").\n" +
-            "To keep using ROZO PILOT without a break, log in and choose a plan under Subscription:\n" +
+            "To keep using ROZO PILOT AI without a break, log in and choose a plan under Subscription:\n" +
             appUrl() +
-            "\n\nYour data stays safe even if the plan ends.\n\nROZO PILOT";
+            "\n\nYour data stays safe even if the plan ends.\n\nROZO PILOT AI";
 
         try {
-            await sendMail(user.email, "Your ROZO PILOT " + kind + " ends " + when, mailText);
+            await sendMail(user.email, "Your ROZO PILOT AI " + kind + " ends " + when, mailText);
             await query("UPDATE users SET reminder_for=$1 WHERE id=$2", [expiry, user.id]);
             sent++;
         } catch (err) {
@@ -876,7 +876,7 @@ async function sendVerificationEmail(user) {
     });
     const link = appUrl() + "/#verify=" + token;
     if (emailReady()) {
-        sendMail(user.email, "Verify your email for ROZO PILOT", "Hello " + user.name + ",\n\nPlease confirm your email address by opening this link (valid for 24 hours):\n" + link + "\n\nROZO PILOT")
+        sendMail(user.email, "Verify your email for ROZO PILOT AI", "Hello " + user.name + ",\n\nPlease confirm your email address by opening this link (valid for 24 hours):\n" + link + "\n\nROZO PILOT AI")
             .catch((err) => console.error("Verification email failed for " + user.email + ": " + err.message));
     } else console.log("Email is not set up. Verification link for " + user.email + ":\n  " + link);
 }
@@ -1072,14 +1072,21 @@ async function handleApi(req, res, pathname) {
         try {
             const sent = await sendMail(
                 user.email,
-                "Your ROZO PILOT login verification code",
-                "Hello " + user.name + ",\\n\\nYour ROZO PILOT login OTP is: " + code +
-                "\\n\\nThis code expires in 10 minutes. Do not share it with anyone.\\n\\nROZO PILOT"
+                "Your ROZO PILOT AI login verification code",
+                "Hello " + user.name + ",\\n\\nYour ROZO PILOT AI login OTP is: " + code +
+                "\\n\\nThis code expires in 10 minutes. Do not share it with anyone.\\n\\nROZO PILOT AI"
             );
             if (!sent) throw new Error("SMTP is not configured");
         } catch (err) {
             await query("DELETE FROM login_otps WHERE challenge_id=$1", [challengeId]);
-            console.error("Login OTP email failed:", err.message);
+            console.error("Login OTP email failed:", {
+    name: err.name,
+    message: err.message,
+    code: err.code,
+    command: err.command,
+    responseCode: err.responseCode,
+    stack: err.stack
+});
             throw httpError(503, "Could not send the login OTP email. Check SMTP settings and try again.");
         }
 
@@ -1172,8 +1179,8 @@ async function handleApi(req, res, pathname) {
             });
             const link = appUrl() + "/#reset=" + token;
             const mailText = "Hello " + user.name + ",\n\nUse this link to choose a new password (valid for 1 hour):\n" + link +
-                "\n\nIf you did not ask for this, you can ignore this email.\n\nROZO PILOT";
-            if (emailReady()) sendMail(user.email, "Reset your ROZO PILOT password", mailText)
+                "\n\nIf you did not ask for this, you can ignore this email.\n\nROZO PILOT AI";
+            if (emailReady()) sendMail(user.email, "Reset your ROZO PILOT AI password", mailText)
                 .catch((err) => console.error("Reset email failed:", err.message));
             else console.log("Email is not set up. Password reset link for " + user.email + ":\n  " + link);
         }
@@ -1287,7 +1294,7 @@ async function handleApi(req, res, pathname) {
                 method: "POST",
                 headers: { "x-api-key": ai.key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
                 body: JSON.stringify({ model: ai.model, max_tokens: 700,
-                    system: "You are ROZO PILOT, a friendly business assistant for a small business in India. Answer using ONLY the business data given. Use rupees. Be concise, do not invent numbers, and reply in the owner's language (English, Hindi or Hinglish).",
+                    system: "You are ROZO PILOT AI, a friendly business assistant for a small business in India. Answer using ONLY the business data given. Use rupees. Be concise, do not invent numbers, and reply in the owner's language (English, Hindi or Hinglish).",
                     messages: [{ role: "user", content: "Business data:\n" + context + (history.length ? "\nEarlier chat:\n" + history.join("\n") : "") + "\nQuestion: " + message }] }),
                 signal: AbortSignal.timeout(30000)
             });
@@ -1468,7 +1475,7 @@ if (require.main === module) {
         await ensureAdmin();
         startCleanup();
         createServer().listen(port, () => {
-            console.log("ROZO PILOT running on port " + port);
+            console.log("ROZO PILOT AI running on port " + port);
             console.log("PostgreSQL: connected to Neon");
             console.log("Email: " + (emailReady() ? "ready (" + smtpSettings().host + ")" : "not set up"));
             console.log("AI assistant: " + (aiReady() ? "ready (" + aiSettings().model + ")" : "not set up"));
