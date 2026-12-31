@@ -1,4 +1,4 @@
-/* ============ ROE AI - style.css ============ */
+/* ============ ROZO PILOT AI - style.css ============ */
 
 :root {
     --ink: #17203a;
@@ -825,3 +825,13 @@ html {
     scroll-behavior: smooth;
 }
 
+
+
+/* Login email OTP controls */
+.auth-box .cancel-btn {
+    width: 100%;
+    margin-top: 10px;
+    background: #e8ebf2;
+    color: var(--ink-soft);
+}
+.auth-box .cancel-btn:hover { background: #dbe0ea; }

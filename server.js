@@ -1,7 +1,7 @@
 "use strict";
 
 /* =====================================================
-   ROE AI - server.js
+   ROZO PILOT AI - server.js
    - SQLite database (accounts, business data, payments)
    - Real login: scrypt password hashing + HttpOnly session cookie
    - Subscription state lives on the server (browser cannot fake it)
@@ -101,7 +101,7 @@ function appUrl() {
 // Business details shown on the Terms, Privacy, Refund and Contact pages (set them in .env).
 function legalSettings() {
     return {
-        name: process.env.BUSINESS_NAME || "ROE AI",
+        name: process.env.BUSINESS_NAME || "ROZO PILOT AI",
         email: process.env.SUPPORT_EMAIL || "",
         phone: process.env.SUPPORT_PHONE || "",
         address: process.env.BUSINESS_ADDRESS || "",
@@ -514,9 +514,9 @@ function sendVerificationEmail(user) {
 
     const link = appUrl() + "/#verify=" + token;
     if (emailReady()) {
-        sendMail(user.email, "Verify your email for ROE AI",
+        sendMail(user.email, "Verify your email for ROZO PILOT AI",
             "Hello " + user.name + ",\n\nPlease confirm your email address by opening this link (valid for 24 hours):\n" + link +
-            "\n\nIf you did not create this account, you can ignore this email.\n\nROE AI")
+            "\n\nIf you did not create this account, you can ignore this email.\n\nROZO PILOT AI")
             .catch((err) => console.error("Verification email failed for " + user.email + ": " + err.message));
     } else {
         console.log("Email is not set up. Verification link for " + user.email + ":\n  " + link);
@@ -542,7 +542,7 @@ async function ensureAdmin() {
     } else {
         d.prepare(
             `INSERT INTO users (email, name, business, password_hash, role, must_change_password, plan, created_at)
-             VALUES (?, 'Administrator', 'ROE AI', ?, 'admin', ?, 'pro', ?)`
+             VALUES (?, 'Administrator', 'ROZO PILOT AI', ?, 'admin', ?, 'pro', ?)`
         ).run(email, hash, fromEnv ? 0 : 1, todayStr());
     }
 
@@ -628,7 +628,7 @@ async function sendMail(to, subject, text) {
         const greeting = await conn.read();
         if (greeting.code !== 220) throw new Error("SMTP greeting " + greeting.code);
 
-        const ehlo = await conn.send("EHLO roe-ai.local", [250]);
+        const ehlo = await conn.send("EHLO ROZO PILOT AI.local", [250]);
         if (!cfg.secure && /STARTTLS/i.test(ehlo.text)) {
             await conn.send("STARTTLS", [220]);
             conn.detach();
@@ -638,7 +638,7 @@ async function sendMail(to, subject, text) {
             });
             socket.setTimeout(20000, () => socket.destroy(new Error("SMTP timeout")));
             conn = createSmtpConn(socket);
-            await conn.send("EHLO roe-ai.local", [250]);
+            await conn.send("EHLO ROZO PILOT AI.local", [250]);
         }
 
         if (cfg.user) {
@@ -659,7 +659,7 @@ async function sendMail(to, subject, text) {
             "To: " + to,
             "Subject: =?UTF-8?B?" + Buffer.from(subject, "utf8").toString("base64") + "?=",
             "Date: " + new Date().toUTCString(),
-            "Message-ID: <" + crypto.randomBytes(12).toString("hex") + "@roe-ai>",
+            "Message-ID: <" + crypto.randomBytes(12).toString("hex") + "@ROZO PILOT AI>",
             "MIME-Version: 1.0",
             "Content-Type: text/plain; charset=utf-8",
             "Content-Transfer-Encoding: base64",
@@ -692,11 +692,11 @@ async function runReminders() {
         const days = daysBetween(today, user.sub_expires);
         const when = days === 0 ? "today" : days === 1 ? "tomorrow" : "in " + days + " days";
         const kind = user.plan === "trial" ? "free trial" : (PLANS[user.plan] ? PLANS[user.plan].name : user.plan) + " plan";
-        const text = "Hello " + user.name + ",\n\nYour ROE AI " + kind + " ends " + when + " (" + user.sub_expires + ").\n" +
-            "To keep using ROE AI without a break, log in and choose a plan under Subscription:\n" + appUrl() + "\n\n" +
-            "Your data stays safe even if the plan ends.\n\nROE AI";
+        const text = "Hello " + user.name + ",\n\nYour ROZO PILOT AI " + kind + " ends " + when + " (" + user.sub_expires + ").\n" +
+            "To keep using ROZO PILOT AI without a break, log in and choose a plan under Subscription:\n" + appUrl() + "\n\n" +
+            "Your data stays safe even if the plan ends.\n\nROZO PILOT AI";
         try {
-            await sendMail(user.email, "Your ROE AI " + kind + " ends " + when, text);
+            await sendMail(user.email, "Your ROZO PILOT AI " + kind + " ends " + when, text);
             db().prepare("UPDATE users SET reminder_for = ? WHERE id = ?").run(user.sub_expires, user.id);
             sent += 1;
         } catch (err) {
@@ -949,9 +949,9 @@ async function handleApi(req, res, pathname) {
 
             const link = appUrl() + "/#reset=" + token;
             if (emailReady()) {
-                sendMail(user.email, "Reset your ROE AI password",
+                sendMail(user.email, "Reset your ROZO PILOT AI password",
                     "Hello " + user.name + ",\n\nUse this link to choose a new password (valid for 1 hour):\n" + link +
-                    "\n\nIf you did not ask for this, you can ignore this email.\n\nROE AI")
+                    "\n\nIf you did not ask for this, you can ignore this email.\n\nROZO PILOT AI")
                     .catch((err) => console.error("Reset email failed for " + user.email + ": " + err.message));
             } else {
                 console.log("Email is not set up. Password reset link for " + user.email + ":\n  " + link);
@@ -1096,7 +1096,7 @@ async function handleApi(req, res, pathname) {
             .filter((h) => h && (h.role === "user" || h.role === "assistant") && typeof h.content === "string")
             .map((h) => (h.role === "user" ? "Owner: " : "Assistant: ") + h.content.slice(0, 1000));
 
-        const prompt = "Business data (from the owner's ROE AI account):\n" + context +
+        const prompt = "Business data (from the owner's ROZO PILOT AI account):\n" + context +
             (history.length ? "\n\nEarlier in this chat:\n" + history.join("\n") : "") +
             "\n\nOwner's question: " + message;
 
@@ -1109,7 +1109,7 @@ async function handleApi(req, res, pathname) {
                 body: JSON.stringify({
                     model: ai.model,
                     max_tokens: 700,
-                    system: "You are ROE AI, a friendly business assistant for a small business in India. " +
+                    system: "You are ROZO PILOT AI, a friendly business assistant for a small business in India. " +
                         "Answer using ONLY the business data given. Use the rupee sign for money. Be short and clear. " +
                         "If the data does not contain the answer, say so and do not invent numbers. " +
                         "Reply in the same language the owner used (English, Hindi or Hinglish).",
@@ -1413,7 +1413,7 @@ if (require.main === module) {
         startCleanup();
 
         createServer().listen(port, () => {
-            console.log("ROE AI running at http://localhost:" + port);
+            console.log("ROZO PILOT AI running at http://localhost:" + port);
             if (!process.env.SUPPORT_EMAIL || !process.env.BUSINESS_ADDRESS) {
                 console.log("Legal pages: add SUPPORT_EMAIL, SUPPORT_PHONE and BUSINESS_ADDRESS to .env (Razorpay usually checks the Contact, Terms, Privacy and Refund pages).");
             }

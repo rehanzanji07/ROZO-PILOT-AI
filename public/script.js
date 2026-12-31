@@ -1,7 +1,7 @@
 "use strict";
 
 /* =====================================================
-   ROZO PILOT - script.js
+   ROZO PILOT AI - script.js
    Frontend demo: data is saved in the browser (localStorage).
    Later, replace the storage functions with a real backend.
    ===================================================== */
@@ -28,7 +28,7 @@ const SECTIONS = {
     subscription: { title: "Subscription", sub: "Your plan, usage and payment history." },
     settings: { title: "Settings", sub: "Profile and workspace settings." },
 
-    about: { title: "About ROZO PILOT", sub: "Learn about our platform." },
+    about: { title: "About ROZO PILOT AI", sub: "Learn about our platform." },
     terms: { title: "Terms & Conditions", sub: "Read our service terms." },
     privacy: { title: "Privacy Policy", sub: "How we protect your information." },
     refund: { title: "Refund Policy", sub: "Refunds and cancellations." },
@@ -440,7 +440,7 @@ async function startSession(user) {
     $("chatBox").innerHTML = "";
     chatHistory = [];
     addChatMessage(
-        "Hi " + currentUser.name.split(" ")[0] + "! I'm your ROZO PILOT assistant. Ask me about sales, customers, employees or profit.",
+        "Hi " + currentUser.name.split(" ")[0] + "! I'm your ROZO PILOT AI assistant. Ask me about sales, customers, employees or profit.",
         "bot"
     );
     openSection(currentUser.mustChangePassword ? "settings" : "dashboard");
@@ -679,7 +679,7 @@ function showServerWarning() {
     const openedAsFile = location.protocol === "file:";
     setText("serverWarningText", openedAsFile
         ? "You opened the page as a file. In the terminal run: node server.js  then open http://localhost:3000 in your browser."
-        : "Cannot reach the ROZO PILOT server. Make sure the terminal running \"node server.js\" is still open. This page reconnects by itself.");
+        : "Cannot reach the ROZO PILOT AI server. Make sure the terminal running \"node server.js\" is still open. This page reconnects by itself.");
     toggle("serverWarning", true);
 
     clearTimeout(serverRetryTimer);
@@ -737,7 +737,7 @@ async function confirmPayment() {
             key: order.keyId,
             amount: order.amount,
             currency: order.currency,
-            name: "ROZO PILOT",
+            name: "ROZO PILOT AI",
             description: plan.name + " plan, 1 month",
             order_id: order.orderId,
             prefill: { name: currentUser.name, email: currentUser.email },
@@ -839,7 +839,7 @@ function renderBanner() {
         label = "Resend email";
         action = "resend";
     } else if (status.key === "expired") {
-        text = "Your subscription has expired. Choose a plan to keep using ROZO PILOT. Your data is safe.";
+        text = "Your subscription has expired. Choose a plan to keep using ROZO PILOT AI. Your data is safe.";
         danger = true;
     } else if (status.daysLeft <= 7) {
         const days = status.daysLeft === 1 ? "1 day" : status.daysLeft + " days";
@@ -3044,7 +3044,7 @@ class PdfDoc {
 
     header(business, title, subtitle) {
         this.rect(0, 0, this.W, 74, "#17203a");
-        this.text("ROZO PILOT", this.M, 38, { size: 20, bold: true, color: "#ffffff" });
+        this.text("ROZO PILOT AI", this.M, 38, { size: 20, bold: true, color: "#ffffff" });
         this.text(business, this.W - this.M, 36, { size: 11, bold: true, color: "#ffffff", align: "right" });
         this.text("Generated " + formatDate(todayStr()), this.W - this.M, 52, { size: 9, color: "#b9c4de", align: "right" });
         this.text(title, this.M, 108, { size: 20, bold: true });
@@ -3197,7 +3197,7 @@ class PdfDoc {
         });
 
         const infoId = objects.length;
-        objects[infoId] = `<< /Title (${PdfDoc.escape(this.title)}) /Producer (ROZO PILOT) >>`;
+        objects[infoId] = `<< /Title (${PdfDoc.escape(this.title)}) /Producer (ROZO PILOT AI) >>`;
 
         let out = "%PDF-1.4\n";
         const offsets = [];
@@ -3226,7 +3226,7 @@ class PdfDoc {
 }
 
 function newReport(title, subtitle) {
-    const doc = new PdfDoc(currentUser.business + " - " + title, currentUser.business + "  |  ROZO PILOT");
+    const doc = new PdfDoc(currentUser.business + " - " + title, currentUser.business + "  |  ROZO PILOT AI");
     doc.header(currentUser.business, title, subtitle);
     return doc;
 }
@@ -3382,7 +3382,7 @@ function buildPayrollPdf() {
 function buildInvoicePdf(invoice) {
     const seller = invoice.seller || { name: currentUser.business, gstin: "", address: "", phone: "", state: "", payment: "" };
     const sellerName = seller.name || currentUser.business;
-    const doc = new PdfDoc(invoice.id, sellerName + "  |  ROZO PILOT");
+    const doc = new PdfDoc(invoice.id, sellerName + "  |  ROZO PILOT AI");
     doc.header(sellerName, "Tax invoice " + invoice.id, "Status: " + invoiceDisplayStatus(invoice));
 
     const colW = 250;
@@ -3551,7 +3551,7 @@ function exportCSV(type) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = "roe-ai-" + type + "-" + todayStr() + ".csv";
+    link.download = "ROZO PILOT AI-" + type + "-" + todayStr() + ".csv";
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -3653,7 +3653,7 @@ function exportBackup() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = "roe-ai-backup-" + todayStr() + ".json";
+    link.download = "ROZO PILOT AI-backup-" + todayStr() + ".json";
     document.body.appendChild(link);
     link.click();
     link.remove();

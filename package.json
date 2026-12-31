@@ -1,7 +1,7 @@
 {
-  "name": "roe-ai",
+  "name": "ROZO PILOT AI",
   "version": "2.0.0",
-  "description": "ROE AI SaaS",
+  "description": "ROZO PILOT AI SaaS",
   "main": "server-postgres.js",
   "scripts": {
     "start": "node server-postgres.js",
