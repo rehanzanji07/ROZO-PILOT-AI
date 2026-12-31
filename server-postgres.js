@@ -1,4 +1,4 @@
-"use strict";
+﻿"use strict";
 
 /* ROZO PILOT AI - PostgreSQL / Neon version
    Keeps authentication, subscriptions, business data, Razorpay, admin and AI APIs.
@@ -256,6 +256,7 @@ async function initDb() {
     `);
     await query("ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT TRUE");
     await query("ALTER TABLE users ADD COLUMN IF NOT EXISTS terms_accepted_at TIMESTAMPTZ");
+    await query("ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT NOT NULL DEFAULT ''");
 
     await query(`
         CREATE TABLE IF NOT EXISTS login_otps (
@@ -547,7 +548,7 @@ function subscriptionOf(u) {
 
 function publicUser(u) {
     return {
-        id: u.id, email: u.email, name: u.name, business: u.business, role: u.role,
+        id: u.id, email: u.email, name: u.name, business: u.business, phone: u.phone || "", role: u.role,
         suspended: !!u.suspended, mustChangePassword: !!u.must_change_password,
         emailVerified: !!u.email_verified,
         createdAt: u.created_at, subscription: subscriptionOf(u)
@@ -957,6 +958,8 @@ async function handleApi(req, res, pathname) {
         const business = cleanText(body.business, "Business name");
         const email = cleanEmail(body.email);
         const password = cleanPassword(body.password);
+        const phone = String(body.phone || "").trim();
+        if (phone && !/^\+?[0-9\s()-]{7,20}$/.test(phone)) throw httpError(400, "Enter a valid phone number.");
         if (body.acceptTerms !== true) throw httpError(400, "Please accept the Terms and Privacy Policy to create an account.");
         const hash = await hashPassword(password);
         const today = todayStr();
@@ -973,6 +976,7 @@ async function handleApi(req, res, pathname) {
                 );
 
                 const id = u.rows[0].id;
+                await client.query("UPDATE users SET phone=$1 WHERE id=$2", [phone, id]);
 
                 await client.query(
                     "INSERT INTO business_data(user_id,json,version,updated_at) VALUES($1,$2::jsonb,1,NOW())",
@@ -1160,6 +1164,8 @@ async function handleApi(req, res, pathname) {
         if (rateLimited("reset:" + clientIp(req), 20, 3600000)) throw httpError(429, "Too many attempts. Please try again later.");
         const body = await readJSON(req);
         const password = cleanPassword(body.password);
+        const phone = String(body.phone || "").trim();
+        if (phone && !/^\+?[0-9\s()-]{7,20}$/.test(phone)) throw httpError(400, "Enter a valid phone number.");
         const row = (await query("SELECT * FROM password_resets WHERE token_hash=$1", [sha256(String(body.token || ""))])).rows[0];
         if (!row || Number(row.expires_at) < Date.now()) throw httpError(400, "This reset link is invalid or has expired. Please request a new one.");
         const hash = await hashPassword(password);
@@ -1190,8 +1196,10 @@ async function handleApi(req, res, pathname) {
     if (pathname === "/api/me/profile" && method === "PUT") {
         const user = await requireUser(req);
         const body = await readJSON(req);
-        await query("UPDATE users SET name=$1,business=$2 WHERE id=$3",
-            [cleanText(body.name, "Name"), cleanText(body.business, "Business name"), user.id]);
+        const phone = String(body.phone || "").trim();
+        if (phone && !/^\+?[0-9\s()-]{7,20}$/.test(phone)) throw httpError(400, "Enter a valid phone number.");
+        await query("UPDATE users SET name=$1,business=$2,phone=$3 WHERE id=$4",
+            [cleanText(body.name, "Name"), cleanText(body.business, "Business name"), phone, user.id]);
         const updated = (await query("SELECT * FROM users WHERE id=$1", [user.id])).rows[0];
         return sendJSON(res, 200, await meResponse(updated));
     }
@@ -1456,3 +1464,4 @@ if (require.main === module) {
     });
 }
 module.exports = { createServer, initDb };
+

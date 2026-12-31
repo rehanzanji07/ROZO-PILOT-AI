@@ -270,17 +270,19 @@ async function handleSignup(event) {
 
     const name = $("signupName").value.trim();
     const business = $("businessName").value.trim();
+    const phone = $("signupPhone").value.trim();
     const email = $("signupEmail").value.trim().toLowerCase();
     const password = $("signupPassword").value;
 
     if (!name || !business) return setMessage("signupMessage", "Enter your name and business name.");
+    if (phone && !/^\+?[0-9\s()-]{7,20}$/.test(phone)) return setMessage("signupMessage", "Enter a valid phone number.");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setMessage("signupMessage", "Enter a valid email address.");
     if (password.length < 8) return setMessage("signupMessage", "Password must be at least 8 characters.");
     if (!$("signupTerms").checked) return setMessage("signupMessage", "Please accept the Terms and the Privacy Policy.");
 
     button.disabled = true;
     try {
-        const res = await api("POST", "/api/auth/signup", { name, business, email, password, acceptTerms: true });
+        const res = await api("POST", "/api/auth/signup", { name, business, email, password, phone, acceptTerms: true });
         $("signupForm").reset();
         setMessage("signupMessage", "");
         await startSession(res.user);
@@ -3563,11 +3565,12 @@ function exportCSV(type) {
    ===================================================== */
 function renderSettings() {
     const active = (document.activeElement && document.activeElement.id) || "";
-    if (active === "settingsName" || active === "settingsBusiness" || active.startsWith("biz")) return;
+    if (active === "settingsName" || active === "settingsBusiness" || active === "settingsPhone" || active.startsWith("biz")) return;
 
     $("settingsName").value = currentUser.name;
     $("settingsBusiness").value = currentUser.business;
     $("settingsEmail").value = currentUser.email || "";
+    $("settingsPhone").value = currentUser.phone || "";
     const biz = data.settings || {};
     $("bizGstin").value = biz.gstin || "";
     $("bizPhone").value = biz.phone || "";
@@ -3616,10 +3619,12 @@ async function saveSettings(event) {
 
     const name = $("settingsName").value.trim();
     const business = $("settingsBusiness").value.trim();
+    const phone = $("settingsPhone").value.trim();
     if (!name || !business) return alert("Name and business name cannot be empty.");
+    if (phone && !/^\+?[0-9\s()-]{7,20}$/.test(phone)) return alert("Enter a valid phone number.");
 
     try {
-        const res = await api("PUT", "/api/me/profile", { name, business });
+        const res = await api("PUT", "/api/me/profile", { name, business, phone });
         currentUser = res.user;
         updateProfile();
         alert("Profile updated.");
@@ -4052,3 +4057,6 @@ document.addEventListener("DOMContentLoaded", async () => {
         await restoreSession();
     }
 });
+
+
+
