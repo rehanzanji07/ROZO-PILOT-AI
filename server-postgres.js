@@ -92,10 +92,8 @@ function smtpSettings() {
     };
 }
 function emailReady() {
-    return !!(
-        process.env.RESEND_API_KEY &&
-        process.env.EMAIL_FROM
-    );
+    const cfg = smtpSettings();
+    return !!(cfg.host && cfg.from && cfg.user && cfg.pass);
 }
 
 function aiSettings() {
@@ -268,6 +266,15 @@ async function initDb() {
             created_at BIGINT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS login_otps_user_id_idx ON login_otps(user_id);
+        CREATE TABLE IF NOT EXISTS signup_otps (
+            challenge_id TEXT PRIMARY KEY,
+            user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            code_hash TEXT NOT NULL,
+            expires_at BIGINT NOT NULL,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            created_at BIGINT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS signup_otps_user_id_idx ON signup_otps(user_id);
         CREATE TABLE IF NOT EXISTS app_migrations (
             migration_key TEXT PRIMARY KEY,
             applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -283,6 +290,14 @@ async function initDb() {
     if (migration.rowCount) {
         await query("DELETE FROM sessions");
         console.log("Security migration: old sessions invalidated for mandatory login OTP.");
+    }
+    const migrationV2 = await query(
+        "INSERT INTO app_migrations(migration_key) VALUES($1) ON CONFLICT DO NOTHING RETURNING migration_key",
+        ["mandatory_login_email_otp_v2"]
+    );
+    if (migrationV2.rowCount) {
+        await query("DELETE FROM sessions");
+        console.log("Security migration v2: all existing sessions invalidated.");
     }
 }
 
@@ -388,6 +403,15 @@ function cleanText(value, label, max) {
     }
 
     return s;
+}
+
+function cleanPhone(value) {
+    const phone = String(value || "").trim();
+    if (!phone) return "";
+    if (!/^\+?[0-9][0-9\s().-]{6,19}$/.test(phone)) {
+        throw httpError(400, "Enter a valid phone number.");
+    }
+    return phone;
 }
 
 function cleanPassword(value) {
@@ -526,6 +550,9 @@ async function requireUser(req) {
     if (!user) {
         throw httpError(401, "Please log in.");
     }
+    if (!user.email_verified && user.role !== "admin") {
+        throw httpError(403, "Please verify your email with the signup OTP before using your account.");
+    }
 
     return user;
 }
@@ -655,37 +682,80 @@ function createSmtpConn(socket) {
     };
 }
 async function sendMail(to, subject, text) {
-    if (!emailReady()) {
-        throw new Error("Resend API is not configured");
-    }
+    const cfg = smtpSettings();
+    if (!cfg.host || !cfg.from || !cfg.user || !cfg.pass) return false;
 
-    const response = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: {
-            "Authorization": "Bearer " + process.env.RESEND_API_KEY,
-            "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-            from: process.env.EMAIL_FROM,
-            to: [to],
-            subject: subject,
-            text: text
-        }),
-        signal: AbortSignal.timeout(15000)
+    let socket = await new Promise((resolve, reject) => {
+        const s = cfg.secure
+            ? tls.connect({ host: cfg.host, port: cfg.port, servername: cfg.host }, () => resolve(s))
+            : net.connect({ host: cfg.host, port: cfg.port }, () => resolve(s));
+        s.once("error", reject);
     });
 
-    const result = await response.json().catch(() => ({}));
+    socket.setTimeout(20000, () => socket.destroy(new Error("SMTP timeout")));
+    let conn = createSmtpConn(socket);
 
-    if (!response.ok) {
-        console.error("Resend API error:", response.status, result);
-        throw new Error(
-            "Resend API error " + response.status + ": " +
-            JSON.stringify(result)
+    try {
+        const greeting = await conn.read();
+        if (greeting.code !== 220) throw new Error("SMTP greeting " + greeting.code);
+
+        const ehlo = await conn.send("EHLO roe-ai.local", [250]);
+
+        if (!cfg.secure && /STARTTLS/i.test(ehlo.text)) {
+            await conn.send("STARTTLS", [220]);
+            conn.detach();
+
+            socket = await new Promise((resolve, reject) => {
+                const secured = tls.connect({ socket, servername: cfg.host }, () => resolve(secured));
+                secured.once("error", reject);
+            });
+
+            socket.setTimeout(20000, () => socket.destroy(new Error("SMTP timeout")));
+            conn = createSmtpConn(socket);
+            await conn.send("EHLO roe-ai.local", [250]);
+        }
+
+        if (!(socket instanceof tls.TLSSocket) && !isLocalHost(cfg.host)) {
+            throw new Error("Refusing to send SMTP password without encryption");
+        }
+
+        await conn.send(
+            "AUTH PLAIN " + Buffer.from("\0" + cfg.user + "\0" + cfg.pass).toString("base64"),
+            [235]
         );
-    }
 
-    console.log("Email accepted by Resend:", result.id);
-    return true;
+        const fromMatch = cfg.from.match(/<([^>]+)>/);
+        await conn.send("MAIL FROM:<" + (fromMatch ? fromMatch[1] : cfg.from) + ">", [250]);
+        await conn.send("RCPT TO:<" + to + ">", [250, 251]);
+        await conn.send("DATA", [354]);
+
+        const body = Buffer.from(text, "utf8").toString("base64").replace(/(.{76})/g, "$1\r\n");
+        const message = [
+            "From: " + cfg.from,
+            "To: " + to,
+            "Subject: =?UTF-8?B?" + Buffer.from(subject, "utf8").toString("base64") + "?=",
+            "Date: " + new Date().toUTCString(),
+            "Message-ID: <" + crypto.randomBytes(12).toString("hex") + "@roe-ai>",
+            "MIME-Version: 1.0",
+            "Content-Type: text/plain; charset=utf-8",
+            "Content-Transfer-Encoding: base64",
+            "",
+            body
+        ].join("\r\n");
+
+        socket.write(message + "\r\n.\r\n");
+        const done = await conn.read();
+
+        if (done.code !== 250) {
+            throw new Error("SMTP " + done.code + ": " + done.text.split("\n").pop());
+        }
+
+        socket.write("QUIT\r\n");
+        console.log("Email accepted by SMTP for:", to);
+        return true;
+    } finally {
+        socket.destroy();
+    }
 }
 
 
@@ -953,56 +1023,92 @@ async function handleApi(req, res, pathname) {
 
     if (pathname === "/api/auth/signup" && method === "POST") {
         const body = await readJSON(req);
-
         const name = cleanText(body.name, "Name");
         const business = cleanText(body.business, "Business name");
+        const phone = cleanPhone(body.phone);
         const email = cleanEmail(body.email);
         const password = cleanPassword(body.password);
-        const phone = String(body.phone || "").trim();
-        if (phone && !/^\+?[0-9\s()-]{7,20}$/.test(phone)) throw httpError(400, "Enter a valid phone number.");
         if (body.acceptTerms !== true) throw httpError(400, "Please accept the Terms and Privacy Policy to create an account.");
+        if (!emailReady()) throw httpError(503, "Email OTP is not configured on the server. Please contact support.");
         const hash = await hashPassword(password);
         const today = todayStr();
-
         let userId;
-
         try {
             userId = await tx(async (client) => {
                 const u = await client.query(
-                    `INSERT INTO users(email,name,business,password_hash,role,plan,sub_started,sub_expires,created_at,email_verified,terms_accepted_at)
-                     VALUES($1,$2,$3,$4,'user','trial',$5::date,$6::date,$5::date,$7,$8)
+                    `INSERT INTO users(email,name,business,phone,password_hash,role,plan,sub_started,sub_expires,created_at,email_verified,terms_accepted_at)
+                     VALUES($1,$2,$3,$4,$5,'user','trial',$6::date,$7::date,$6::date,FALSE,$8)
                      RETURNING id`,
-                    [email, name, business, hash, today, addDays(today, TRIAL_DAYS), !emailReady(), new Date().toISOString()]
+                    [email, name, business, phone, hash, today, addDays(today, TRIAL_DAYS), new Date().toISOString()]
                 );
-
                 const id = u.rows[0].id;
-                await client.query("UPDATE users SET phone=$1 WHERE id=$2", [phone, id]);
-
                 await client.query(
                     "INSERT INTO business_data(user_id,json,version,updated_at) VALUES($1,$2::jsonb,1,NOW())",
                     [id, JSON.stringify(emptyData())]
                 );
-
                 return id;
             });
         } catch (err) {
-            if (err.code === "23505") {
-                throw httpError(409, "This email is already registered. Please log in.");
-            }
-
+            if (err.code === "23505") throw httpError(409, "This email is already registered. Please log in.");
             throw err;
         }
-
-        const token = await createSession(userId);
         const user = (await query("SELECT * FROM users WHERE id=$1", [userId])).rows[0];
-        if (!user.email_verified) await sendVerificationEmail(user);
+        const code = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
+        const challengeId = crypto.randomBytes(32).toString("base64url");
+        const expiresAt = Date.now() + 10 * 60 * 1000;
+        await query("INSERT INTO signup_otps(challenge_id,user_id,code_hash,expires_at,attempts,created_at) VALUES($1,$2,$3,$4,0,$5)",
+            [challengeId, userId, sha256(challengeId + ":" + code), expiresAt, Date.now()]);
+        try {
+            const sent = await sendMail(user.email, "Verify your ROZO PILOT AI account",
+                "Hello " + user.name + ",\\n\\nYour ROZO PILOT AI signup OTP is: " + code +
+                "\\n\\nThis code expires in 10 minutes. Do not share it with anyone.\\n\\nROZO PILOT AI");
+            if (!sent) throw new Error("SMTP is not configured");
+        } catch (err) {
+            await query("DELETE FROM signup_otps WHERE challenge_id=$1", [challengeId]);
+            await query("DELETE FROM users WHERE id=$1", [userId]);
+            console.error("Signup OTP email failed:", err.message);
+            throw httpError(503, "Could not send the signup OTP email. Check SMTP settings and try again.");
+        }
+        return sendJSON(res, 200, {
+            otpRequired: true, challengeId,
+            email: user.email.replace(/^(.{2}).*(@.*)$/, "$1***$2"), expiresIn: 600
+        });
+    }
 
-        return sendJSON(
-            res,
-            200,
-            await meResponse(user),
-            { "Set-Cookie": sessionCookie(req, token, SESSION_DAYS * 86400) }
-        );
+    if (pathname === "/api/auth/verify-signup-otp" && method === "POST") {
+        if (rateLimited("signup-otp-verify:" + clientIp(req), 20, 3600000)) {
+            throw httpError(429, "Too many OTP attempts. Please try again later.");
+        }
+        const body = await readJSON(req);
+        const challengeId = String(body.challengeId || "");
+        const code = String(body.code || "").trim();
+        if (!/^[A-Za-z0-9_-]{40,60}$/.test(challengeId) || !/^\d{6}$/.test(code)) {
+            throw httpError(400, "Enter the valid 6-digit OTP.");
+        }
+        const otp = (await query("SELECT * FROM signup_otps WHERE challenge_id=$1", [challengeId])).rows[0];
+        if (!otp || Number(otp.expires_at) < Date.now()) {
+            if (otp) await query("DELETE FROM signup_otps WHERE challenge_id=$1", [challengeId]);
+            throw httpError(400, "OTP expired. Please sign up again to request a new code.");
+        }
+        if (otp.attempts >= 5) {
+            await query("DELETE FROM signup_otps WHERE challenge_id=$1", [challengeId]);
+            throw httpError(429, "Too many incorrect OTP attempts. Please sign up again.");
+        }
+        if (!safeEqual(sha256(challengeId + ":" + code), otp.code_hash)) {
+            await query("UPDATE signup_otps SET attempts=attempts+1 WHERE challenge_id=$1", [challengeId]);
+            throw httpError(400, "Incorrect OTP. Please check your email and try again.");
+        }
+        const user = (await query("SELECT * FROM users WHERE id=$1", [otp.user_id])).rows[0];
+        if (!user || user.suspended) {
+            await query("DELETE FROM signup_otps WHERE challenge_id=$1", [challengeId]);
+            throw httpError(403, "This account is unavailable. Please contact support.");
+        }
+        await query("DELETE FROM signup_otps WHERE challenge_id=$1", [challengeId]);
+        await query("UPDATE users SET email_verified=TRUE WHERE id=$1", [user.id]);
+        const token = await createSession(user.id);
+        const verifiedUser = (await query("SELECT * FROM users WHERE id=$1", [user.id])).rows[0];
+        return sendJSON(res, 200, await meResponse(verifiedUser),
+            { "Set-Cookie": sessionCookie(req, token, SESSION_DAYS * 86400) });
     }
 
     if (pathname === "/api/auth/login" && method === "POST") {
@@ -1026,6 +1132,9 @@ async function handleApi(req, res, pathname) {
 
         if (user.suspended) {
             throw httpError(403, "This account is suspended. Please contact support.");
+        }
+        if (!user.email_verified) {
+            throw httpError(403, "This account is not email-verified. Please contact support to complete signup verification.");
         }
 
         if (!emailReady()) {
@@ -1164,8 +1273,6 @@ async function handleApi(req, res, pathname) {
         if (rateLimited("reset:" + clientIp(req), 20, 3600000)) throw httpError(429, "Too many attempts. Please try again later.");
         const body = await readJSON(req);
         const password = cleanPassword(body.password);
-        const phone = String(body.phone || "").trim();
-        if (phone && !/^\+?[0-9\s()-]{7,20}$/.test(phone)) throw httpError(400, "Enter a valid phone number.");
         const row = (await query("SELECT * FROM password_resets WHERE token_hash=$1", [sha256(String(body.token || ""))])).rows[0];
         if (!row || Number(row.expires_at) < Date.now()) throw httpError(400, "This reset link is invalid or has expired. Please request a new one.");
         const hash = await hashPassword(password);
@@ -1196,8 +1303,7 @@ async function handleApi(req, res, pathname) {
     if (pathname === "/api/me/profile" && method === "PUT") {
         const user = await requireUser(req);
         const body = await readJSON(req);
-        const phone = String(body.phone || "").trim();
-        if (phone && !/^\+?[0-9\s()-]{7,20}$/.test(phone)) throw httpError(400, "Enter a valid phone number.");
+        const phone = cleanPhone(body.phone);
         await query("UPDATE users SET name=$1,business=$2,phone=$3 WHERE id=$4",
             [cleanText(body.name, "Name"), cleanText(body.business, "Business name"), phone, user.id]);
         const updated = (await query("SELECT * FROM users WHERE id=$1", [user.id])).rows[0];
@@ -1464,4 +1570,5 @@ if (require.main === module) {
     });
 }
 module.exports = { createServer, initDb };
+
 

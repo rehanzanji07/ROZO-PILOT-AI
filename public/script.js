@@ -1,4 +1,4 @@
-"use strict";
+﻿"use strict";
 
 /* =====================================================
    ROZO PILOT AI - script.js
@@ -246,7 +246,7 @@ async function syncFromServer() {
 /* =====================================================
    AUTHENTICATION
    ===================================================== */
-const VIEWS = ["landingPage", "loginPage", "loginOtpPage", "signupPage", "forgotPage", "resetPage", "dashboardPage", "adminPage"];
+const VIEWS = ["landingPage", "loginPage", "loginOtpPage", "signupPage", "signupOtpPage", "forgotPage", "resetPage", "dashboardPage", "adminPage"];
 
 function showView(id) {
     VIEWS.forEach((v) => toggle(v, v === id));
@@ -264,33 +264,63 @@ function setMessage(id, text, success) {
     el.classList.toggle("success", !!success);
 }
 
+let signupOtpChallengeId = "";
+
 async function handleSignup(event) {
     event.preventDefault();
     const button = event.target.querySelector("button[type=submit]");
-
     const name = $("signupName").value.trim();
     const business = $("businessName").value.trim();
-    const phone = $("signupPhone").value.trim();
     const email = $("signupEmail").value.trim().toLowerCase();
+    const phone = $("signupPhone").value.trim();
     const password = $("signupPassword").value;
-
     if (!name || !business) return setMessage("signupMessage", "Enter your name and business name.");
-    if (phone && !/^\+?[0-9\s()-]{7,20}$/.test(phone)) return setMessage("signupMessage", "Enter a valid phone number.");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setMessage("signupMessage", "Enter a valid email address.");
     if (password.length < 8) return setMessage("signupMessage", "Password must be at least 8 characters.");
     if (!$("signupTerms").checked) return setMessage("signupMessage", "Please accept the Terms and the Privacy Policy.");
-
     button.disabled = true;
     try {
-        const res = await api("POST", "/api/auth/signup", { name, business, email, password, phone, acceptTerms: true });
-        $("signupForm").reset();
-        setMessage("signupMessage", "");
-        await startSession(res.user);
+        const res = await api("POST", "/api/auth/signup", { name, business, phone, email, password, acceptTerms: true });
+        if (!res.otpRequired || !res.challengeId) throw new ApiError("Signup OTP was not requested by the server.", 500);
+        signupOtpChallengeId = res.challengeId;
+        $("signupOtpForm").reset();
+        setText("signupOtpEmail", res.email || email);
+        setMessage("signupOtpMessage", "A 6-digit signup code has been sent to your email.", true);
+        showView("signupOtpPage");
+        $("signupOtpCode").focus();
     } catch (err) {
         setMessage("signupMessage", err.message);
     } finally {
         button.disabled = false;
     }
+}
+
+async function handleSignupOtp(event) {
+    event.preventDefault();
+    const button = event.target.querySelector("button[type=submit]");
+    const code = $("signupOtpCode").value.trim();
+    if (!/^\d{6}$/.test(code)) return setMessage("signupOtpMessage", "Enter the 6-digit OTP.");
+    button.disabled = true;
+    try {
+        const res = await api("POST", "/api/auth/verify-signup-otp", {
+            challengeId: signupOtpChallengeId, code
+        });
+        signupOtpChallengeId = "";
+        $("signupOtpForm").reset();
+        setMessage("signupOtpMessage", "");
+        await startSession(res.user);
+    } catch (err) {
+        setMessage("signupOtpMessage", err.message);
+    } finally {
+        button.disabled = false;
+    }
+}
+
+function backToSignup() {
+    signupOtpChallengeId = "";
+    $("signupOtpForm").reset();
+    setMessage("signupOtpMessage", "");
+    showSignup();
 }
 
 let loginOtpChallengeId = "";
@@ -3565,7 +3595,7 @@ function exportCSV(type) {
    ===================================================== */
 function renderSettings() {
     const active = (document.activeElement && document.activeElement.id) || "";
-    if (active === "settingsName" || active === "settingsBusiness" || active === "settingsPhone" || active.startsWith("biz")) return;
+    if (["settingsName", "settingsBusiness", "settingsPhone"].includes(active) || active.startsWith("biz")) return;
 
     $("settingsName").value = currentUser.name;
     $("settingsBusiness").value = currentUser.business;
@@ -3621,7 +3651,6 @@ async function saveSettings(event) {
     const business = $("settingsBusiness").value.trim();
     const phone = $("settingsPhone").value.trim();
     if (!name || !business) return alert("Name and business name cannot be empty.");
-    if (phone && !/^\+?[0-9\s()-]{7,20}$/.test(phone)) return alert("Enter a valid phone number.");
 
     try {
         const res = await api("PUT", "/api/me/profile", { name, business, phone });
@@ -3792,6 +3821,8 @@ function bindEvents() {
     $("loginOtpForm").addEventListener("submit", handleLoginOtp);
     $("backToLoginFromOtp").addEventListener("click", (e) => { e.preventDefault(); backToLoginFromOtp(); });
     $("signupForm").addEventListener("submit", handleSignup);
+    $("signupOtpForm").addEventListener("submit", handleSignupOtp);
+    $("backToSignupFromOtp").addEventListener("click", (e) => { e.preventDefault(); backToSignup(); });
     $("showSignupLink").addEventListener("click", (e) => { e.preventDefault(); showSignup(); });
     $("showLoginLink").addEventListener("click", (e) => { e.preventDefault(); showLogin(); });
     $("logoutBtn").addEventListener("click", logout);
@@ -4057,6 +4088,5 @@ document.addEventListener("DOMContentLoaded", async () => {
         await restoreSession();
     }
 });
-
 
 

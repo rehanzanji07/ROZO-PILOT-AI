@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
@@ -25,7 +25,7 @@
     <div id="landingPage" class="landing hidden">
 
         <header class="landing-nav">
-            <h1 class="brand">ROZO PILOT <span>AI</span></h1>
+            <h1 class="brand">ROZO <span>PILOT AI</span></h1>
             
 <nav>
     <a class="nav-link" href="#home">Home</a>
@@ -267,7 +267,7 @@
     <!-- ================= LOGIN PAGE ================= -->
     <section id="loginPage" class="auth-page hidden">
         <div class="auth-box">
-            <h1 class="brand">ROZO PILOT <span>AI</span></h1>
+            <h1 class="brand">ROZO <span>PILOT AI</span></h1>
             <h2>Welcome back</h2>
             <p class="muted">Log in to your business workspace.</p>
 
@@ -297,7 +297,7 @@
     <!-- ================= LOGIN EMAIL OTP PAGE ================= -->
     <section id="loginOtpPage" class="auth-page hidden">
         <div class="auth-box">
-            <h1 class="brand">ROZO PILOT <span>AI</span></h1>
+            <h1 class="brand">ROZO <span>PILOT AI</span></h1>
             <h2>Verify your email</h2>
             <p class="muted">Enter the 6-digit login code sent to <strong id="loginOtpEmail"></strong>.</p>
             <form id="loginOtpForm" novalidate>
@@ -311,10 +311,27 @@
         </div>
     </section>
 
+    <!-- ================= SIGNUP OTP PAGE ================= -->
+    <section id="signupOtpPage" class="auth-page hidden">
+        <div class="auth-box">
+            <h1 class="brand">ROZO <span>PILOT AI</span></h1>
+            <h2>Verify your email</h2>
+            <p class="muted">Enter the 6-digit signup code sent to <strong id="signupOtpEmail"></strong>.</p>
+            <form id="signupOtpForm" novalidate>
+                <label for="signupOtpCode">Email verification code</label>
+                <input type="text" id="signupOtpCode" inputmode="numeric" autocomplete="one-time-code"
+                       pattern="[0-9]{6}" maxlength="6" placeholder="000000" required>
+                <p id="signupOtpMessage" class="form-message" role="alert"></p>
+                <button class="primary-btn" type="submit">Verify email and create account</button>
+            </form>
+            <p class="switch-text"><a href="#" id="backToSignupFromOtp">Back to sign up</a></p>
+        </div>
+    </section>
+
     <!-- ================= FORGOT PASSWORD PAGE ================= -->
     <section id="forgotPage" class="auth-page hidden">
         <div class="auth-box">
-            <h1 class="brand">ROZO PILOT <span>AI</span></h1>
+            <h1 class="brand">ROZO <span>PILOT AI</span></h1>
             <h2>Forgot password</h2>
             <p class="muted">Enter your email and we will send a link to choose a new password.</p>
 
@@ -334,7 +351,7 @@
     <!-- ================= RESET PASSWORD PAGE ================= -->
     <section id="resetPage" class="auth-page hidden">
         <div class="auth-box">
-            <h1 class="brand">ROZO PILOT <span>AI</span></h1>
+            <h1 class="brand">ROZO <span>PILOT AI</span></h1>
             <h2>Choose a new password</h2>
             <p class="muted">Use at least 8 characters.</p>
 
@@ -357,7 +374,7 @@
     <!-- ================= SIGNUP PAGE ================= -->
     <section id="signupPage" class="auth-page hidden">
         <div class="auth-box">
-            <h1 class="brand">ROZO PILOT <span>AI</span></h1>
+            <h1 class="brand">ROZO <span>PILOT AI</span></h1>
             <h2>Create account</h2>
             <p class="muted">Set up your business workspace in a minute.</p>
 
@@ -368,10 +385,10 @@
                 <label for="businessName">Business name</label>
                 <input type="text" id="businessName" autocomplete="organization" required>
 
-                
-                <label for="signupPhone">Phone Number</label>
-                <input type="tel" id="signupPhone" autocomplete="tel" placeholder="Enter phone number">
-<label for="signupEmail">Email address</label>
+                <label for="signupPhone">Phone number (optional)</label>
+                <input type="tel" id="signupPhone" autocomplete="tel" placeholder="e.g. +91 98765 43210">
+
+                <label for="signupEmail">Email address</label>
                 <input type="email" id="signupEmail" autocomplete="username" required>
 
                 <label for="signupPassword">Password (min. 8 characters)</label>
@@ -403,7 +420,7 @@
         <div class="nav-overlay" id="navOverlay"></div>
 
         <aside class="sidebar">
-            <h2 class="brand">ROZO PILOT <span>AI</span></h2>
+            <h2 class="brand">ROZO <span>PILOT AI</span></h2>
             <p class="menu-title">Main menu</p>
 
             <nav id="sideNav">
@@ -1229,7 +1246,7 @@
 </div>
 <div class="form-group">
     <label for="settingsPhone">Phone Number</label>
-    <input type="tel" id="settingsPhone" autocomplete="tel" placeholder="Enter phone number">
+    <input type="tel" id="settingsPhone" autocomplete="tel" placeholder="e.g. +91 98765 43210">
 </div>
                             </div>
                         </div>
@@ -1955,7 +1972,7 @@
     <div id="adminPage" class="admin-layout hidden">
 
         <header class="admin-top">
-            <h2 class="brand">ROZO PILOT <span>AI</span><small>Admin panel</small></h2>
+            <h2 class="brand">ROZO <span>PILOT AI</span><small>Admin panel</small></h2>
             <div class="admin-tools">
                 <span id="adminEmail"></span>
                 <button type="button" class="cancel-btn" id="adminLogoutBtn">Log out</button>
@@ -2079,5 +2096,4 @@
     <script src="script.js"></script>
 </body>
 </html>
-
 
