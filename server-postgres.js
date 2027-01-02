@@ -944,7 +944,7 @@ async function handleApi(req, res, pathname) {
         }
     }
 
-    if (pathname === "/api/health" && method === "GET") {
+    if (pathname === "/api/health" && (method === "GET" || method === "HEAD")) {
         await query("SELECT 1");
 
         return sendJSON(res, 200, {
