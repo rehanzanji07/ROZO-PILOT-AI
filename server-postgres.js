@@ -1,4 +1,4 @@
-﻿"use strict";
+"use strict";
 
 /* ROZO PILOT AI - PostgreSQL / Neon version
    Keeps authentication, subscriptions, business data, Razorpay, admin and AI APIs.
@@ -78,24 +78,17 @@ function isConfigured() {
     return !!(c.keyId && c.keySecret);
 }
 
-function smtpSettings() {
-    const port = Number(process.env.SMTP_PORT) || 465;
+function resendSettings() {
     return {
-        host: process.env.SMTP_HOST || "",
-        port,
-        user: process.env.SMTP_USER || "",
-        pass: process.env.SMTP_PASS || "",
-        from: process.env.SMTP_FROM || process.env.SMTP_USER || "",
-        secure: process.env.SMTP_SECURE
-            ? process.env.SMTP_SECURE === "1"
-            : port === 465
+        apiKey: process.env.RESEND_API_KEY || "",
+        from: process.env.RESEND_FROM || "onboarding@resend.dev"
     };
 }
-function emailReady() {
-    const cfg = smtpSettings();
-    return !!(cfg.host && cfg.from && cfg.user && cfg.pass);
-}
 
+function emailReady() {
+    const cfg = resendSettings();
+    return !!(cfg.apiKey && cfg.from);
+}
 function aiSettings() {
     return {
         key: process.env.ANTHROPIC_API_KEY || "",
@@ -682,80 +675,33 @@ function createSmtpConn(socket) {
     };
 }
 async function sendMail(to, subject, text) {
-    const cfg = smtpSettings();
-    if (!cfg.host || !cfg.from || !cfg.user || !cfg.pass) return false;
+    const cfg = resendSettings();
 
-    let socket = await new Promise((resolve, reject) => {
-        const s = cfg.secure
-            ? tls.connect({ host: cfg.host, port: cfg.port, servername: cfg.host }, () => resolve(s))
-            : net.connect({ host: cfg.host, port: cfg.port }, () => resolve(s));
-        s.once("error", reject);
+    if (!cfg.apiKey || !cfg.from) return false;
+
+    const response = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+            "Authorization": "Bearer " + cfg.apiKey,
+            "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+            from: cfg.from,
+            to: [to],
+            subject,
+            text
+        }),
+        signal: AbortSignal.timeout(20000)
     });
 
-    socket.setTimeout(20000, () => socket.destroy(new Error("SMTP timeout")));
-    let conn = createSmtpConn(socket);
+    const result = await response.json();
 
-    try {
-        const greeting = await conn.read();
-        if (greeting.code !== 220) throw new Error("SMTP greeting " + greeting.code);
-
-        const ehlo = await conn.send("EHLO roe-ai.local", [250]);
-
-        if (!cfg.secure && /STARTTLS/i.test(ehlo.text)) {
-            await conn.send("STARTTLS", [220]);
-            conn.detach();
-
-            socket = await new Promise((resolve, reject) => {
-                const secured = tls.connect({ socket, servername: cfg.host }, () => resolve(secured));
-                secured.once("error", reject);
-            });
-
-            socket.setTimeout(20000, () => socket.destroy(new Error("SMTP timeout")));
-            conn = createSmtpConn(socket);
-            await conn.send("EHLO roe-ai.local", [250]);
-        }
-
-        if (!(socket instanceof tls.TLSSocket) && !isLocalHost(cfg.host)) {
-            throw new Error("Refusing to send SMTP password without encryption");
-        }
-
-        await conn.send(
-            "AUTH PLAIN " + Buffer.from("\0" + cfg.user + "\0" + cfg.pass).toString("base64"),
-            [235]
-        );
-
-        const fromMatch = cfg.from.match(/<([^>]+)>/);
-        await conn.send("MAIL FROM:<" + (fromMatch ? fromMatch[1] : cfg.from) + ">", [250]);
-        await conn.send("RCPT TO:<" + to + ">", [250, 251]);
-        await conn.send("DATA", [354]);
-
-        const body = Buffer.from(text, "utf8").toString("base64").replace(/(.{76})/g, "$1\r\n");
-        const message = [
-            "From: " + cfg.from,
-            "To: " + to,
-            "Subject: =?UTF-8?B?" + Buffer.from(subject, "utf8").toString("base64") + "?=",
-            "Date: " + new Date().toUTCString(),
-            "Message-ID: <" + crypto.randomBytes(12).toString("hex") + "@roe-ai>",
-            "MIME-Version: 1.0",
-            "Content-Type: text/plain; charset=utf-8",
-            "Content-Transfer-Encoding: base64",
-            "",
-            body
-        ].join("\r\n");
-
-        socket.write(message + "\r\n.\r\n");
-        const done = await conn.read();
-
-        if (done.code !== 250) {
-            throw new Error("SMTP " + done.code + ": " + done.text.split("\n").pop());
-        }
-
-        socket.write("QUIT\r\n");
-        console.log("Email accepted by SMTP for:", to);
-        return true;
-    } finally {
-        socket.destroy();
+    if (!response.ok) {
+        throw new Error("Resend API error " + response.status + ": " + JSON.stringify(result));
     }
+
+    console.log("Email accepted by Resend for:", to);
+    return true;
 }
 
 
@@ -1560,7 +1506,7 @@ if (require.main === module) {
         createServer().listen(port, () => {
             console.log("ROZO PILOT AI running on port " + port);
             console.log("PostgreSQL: connected to Neon");
-            console.log("Email: " + (emailReady() ? "ready (" + smtpSettings().host + ")" : "not set up"));
+            console.log("Email: " + (emailReady() ? "ready (" + resendSettings().from + ")" : "not set up"));
             console.log("AI assistant: " + (aiReady() ? "ready (" + aiSettings().model + ")" : "not set up"));
             checkRazorpayKeys();
         });
@@ -1570,5 +1516,3 @@ if (require.main === module) {
     });
 }
 module.exports = { createServer, initDb };
-
-
