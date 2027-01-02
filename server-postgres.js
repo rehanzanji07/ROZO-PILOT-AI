@@ -1079,7 +1079,7 @@ async function handleApi(req, res, pathname) {
         if (user.suspended) {
             throw httpError(403, "This account is suspended. Please contact support.");
         }
-        if (!user.email_verified) {
+        if (!user.email_verified && user.role !== "admin") {
             throw httpError(403, "This account is not email-verified. Please contact support to complete signup verification.");
         }
 
